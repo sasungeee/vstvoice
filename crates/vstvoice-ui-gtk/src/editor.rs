@@ -8,7 +8,7 @@ use vstvoice_vst::{EditorError, NativeEditor, ParameterControl, PluginInstance};
 
 use crate::{
     options::clear,
-    x11::{Placement, Window},
+    x11::{self, Placement, Window},
 };
 
 type Size = (u32, u32);
@@ -17,16 +17,14 @@ pub struct EmbeddedEditor {
     // Drop the plugin editor before destroying its X11 parent.
     editor: Option<Box<dyn NativeEditor>>,
     native: Window,
+    separate: Option<EditorWindow>,
     placement: Option<Placement>,
     attachment_deadline: Option<Instant>,
     scaling: Option<EditorScale>,
 }
 
 impl EmbeddedEditor {
-    pub fn new(
-        window: &gtk::ApplicationWindow,
-        instance: &PluginInstance,
-    ) -> Result<Self, EditorError> {
+    pub fn new(window: &gtk::Window, instance: &PluginInstance) -> Result<Self, EditorError> {
         if instance.has_no_editor() {
             return Err(EditorError::NoEditor);
         }
@@ -38,18 +36,50 @@ impl EmbeddedEditor {
         Ok(Self {
             editor: None,
             native,
+            separate: None,
             placement: None,
             attachment_deadline: None,
             scaling: None,
         })
     }
 
+    pub fn open_separate(title: &str, instance: &PluginInstance) -> Result<Self, EditorError> {
+        let display = x11::open_display()
+            .ok_or("This editor requires XWayland. An X11 display could not be opened.")?;
+        let window = gtk::Window::builder()
+            .display(&display)
+            .title(title)
+            .default_width(960)
+            .default_height(640)
+            .hide_on_close(true)
+            .build();
+        let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        window.set_child(Some(&panel));
+        let separate = EditorWindow { window, panel };
+        WidgetExt::realize(&separate.window);
+        let mut editor = Self::new(&separate.window, instance)?;
+        separate.window.present();
+        editor.separate = Some(separate);
+        Ok(editor)
+    }
+
+    pub fn present_separate(&self) {
+        if let Some(separate) = &self.separate {
+            separate.window.present();
+        }
+    }
+
     pub fn update(
         &mut self,
-        window: &gtk::ApplicationWindow,
+        window: &gtk::Window,
         panel: &gtk::Box,
         instance: &PluginInstance,
     ) -> Result<(), EditorError> {
+        let (window, panel) = match &self.separate {
+            Some(separate) if separate.window.is_visible() => (&separate.window, &separate.panel),
+            Some(_) => return Err(EditorError::Closed),
+            None => (window, panel),
+        };
         let Some((origin, limits)) = panel_bounds(window, panel) else {
             self.place(None)?;
             return Ok(());
@@ -112,7 +142,9 @@ impl EmbeddedEditor {
     }
 
     pub fn restore_host_focus(&self, timestamp: u32) {
-        self.native.restore_host_focus(timestamp);
+        if self.separate.is_none() {
+            self.native.restore_host_focus(timestamp);
+        }
     }
 
     fn place(&mut self, placement: Option<Placement>) -> Result<(), EditorError> {
@@ -121,6 +153,17 @@ impl EmbeddedEditor {
             self.placement = placement;
         }
         Ok(())
+    }
+}
+
+struct EditorWindow {
+    window: gtk::Window,
+    panel: gtk::Box,
+}
+
+impl Drop for EditorWindow {
+    fn drop(&mut self) {
+        self.window.destroy();
     }
 }
 
@@ -158,7 +201,7 @@ impl EditorScale {
     }
 }
 
-fn panel_bounds(window: &gtk::ApplicationWindow, panel: &gtk::Box) -> Option<((i32, i32), Size)> {
+fn panel_bounds(window: &gtk::Window, panel: &gtk::Box) -> Option<((i32, i32), Size)> {
     if !panel.is_mapped() {
         return None;
     }

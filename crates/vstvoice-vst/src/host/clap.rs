@@ -222,7 +222,7 @@ impl Instance {
             name: c"VSTVoice".as_ptr(),
             vendor: c"VSTVoice".as_ptr(),
             url: c"".as_ptr(),
-            version: c"0.1.0".as_ptr(),
+            version: concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast(),
             get_extension: Some(host_extension),
             request_restart: Some(ignore_request),
             request_process: Some(ignore_request),

@@ -7,7 +7,7 @@ use std::{
 use gtk::{glib, prelude::*};
 use vstvoice_core::{SlotId, SlotView};
 use vstvoice_pipewire::{AudioStatus, StreamState};
-use vstvoice_vst::{PluginDescriptor, PluginInstance, ScanReport};
+use vstvoice_vst::{EditorError, PluginDescriptor, PluginInstance, ScanReport};
 
 use crate::{
     editor::{self, EmbeddedEditor},
@@ -15,7 +15,7 @@ use crate::{
     options::{Options, clear},
     reorder,
     spectrum::SpectrumPanel,
-    x11::center_on_parent,
+    x11::{center_on_parent, is_x11},
 };
 
 pub fn open(app: &gtk::Application) {
@@ -685,12 +685,14 @@ impl MainView {
         let Some((editor, instance)) = native.as_mut() else {
             return;
         };
-        match editor.update(window, &self.editor_panel, instance) {
+        match editor.update(window.upcast_ref(), &self.editor_panel, instance) {
             Ok(()) => {}
             Err(error) => {
                 let (editor, instance) = native.take().unwrap();
                 drop(editor);
-                editor::parameters(&self.editor_panel, Ok(instance), Some(&error.to_string()));
+                if !matches!(error, EditorError::Closed) || is_x11(&RootExt::display(window)) {
+                    editor::parameters(&self.editor_panel, Ok(instance), Some(&error.to_string()));
+                }
             }
         }
     }
@@ -761,7 +763,36 @@ impl MainView {
                 let Some(window) = self.window.upgrade() else {
                     return;
                 };
-                match EmbeddedEditor::new(&window, &instance) {
+                if !is_x11(&RootExt::display(&window)) && !instance.has_no_editor() {
+                    let open = gtk::Button::with_label("Open Plugin Editor");
+                    title_row.append(&open);
+                    editor::parameters(&self.editor_panel, Ok(instance.clone()), None);
+                    let weak = Rc::downgrade(self);
+                    let title = title.text();
+                    open.connect_clicked(move |_| {
+                        let Some(view) = weak.upgrade() else {
+                            return;
+                        };
+                        let mut native = view.native_editor.borrow_mut();
+                        if let Some((editor, _)) = native.as_ref() {
+                            editor.present_separate();
+                            return;
+                        }
+                        match EmbeddedEditor::open_separate(&title, &instance) {
+                            Ok(editor) => {
+                                *native = Some((editor, instance.clone()));
+                                editor::parameters(&view.editor_panel, Ok(instance.clone()), None);
+                            }
+                            Err(error) => editor::parameters(
+                                &view.editor_panel,
+                                Ok(instance.clone()),
+                                Some(&error.to_string()),
+                            ),
+                        }
+                    });
+                    return;
+                }
+                match EmbeddedEditor::new(window.upcast_ref(), &instance) {
                     Ok(editor) => {
                         self.native_editor.replace(Some((editor, instance)));
                     }

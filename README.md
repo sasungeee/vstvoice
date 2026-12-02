@@ -50,7 +50,15 @@ flatpak install --user --bundle target/flatpak/vstvoice.flatpak
 
 When the app and `org.freedesktop.LinuxAudio.Plugins.LSP//25.08` are available from the same Flatpak repository, installing VSTVoice also installs the extension. Local builds and single-file bundle installs need the extension installed separately in the same Flatpak installation. Its VST2, VST3, and CLAP effects appear in the plugin catalog.
 
-The host must run PipeWire and a session manager such as WirePlumber. VSTVoice uses the PipeWire socket for capture, playback, and the virtual microphone. X11 access enables embedded plugin editors under X11 or XWayland. The sandbox can read the standard user-local plugin directories and stores app settings in `~/.var/app/io.github.sasungeee.vstvoice/config/VSTVoice/`. Use the native build for plugin bridges that depend on a host Wine installation.
+The Flatpak uses the same display order as the native executable. It tries X11 first, including XWayland in a Wayland session, so plugin editors appear inside the main window. To prefer a native Wayland main window, quit VSTVoice and relaunch it with:
+
+```sh
+flatpak run --env=GDK_BACKEND=wayland,x11 io.github.sasungeee.vstvoice
+```
+
+In this mode, select a plugin and click **Open Plugin Editor** to open it in a separate XWayland window. The main window provides parameter controls when XWayland is unavailable.
+
+The host must run PipeWire and a session manager such as WirePlumber. VSTVoice uses the PipeWire socket for capture, playback, and the virtual microphone. The sandbox can read the standard user-local plugin directories and stores app settings in `~/.var/app/io.github.sasungeee.vstvoice/config/VSTVoice/`. Use the native build for plugin bridges that depend on a host Wine installation.
 
 Regenerate `flatpak/cargo-sources.json` after changing `Cargo.lock`. See the [Flatpak Cargo generator](https://github.com/flatpak/flatpak-builder-tools/tree/master/cargo).
 

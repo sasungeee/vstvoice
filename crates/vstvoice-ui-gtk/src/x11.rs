@@ -6,6 +6,7 @@ use std::{
 use gtk::{gdk, glib, glib::translate::ToGlibPtr, prelude::*};
 
 unsafe extern "C" {
+    fn gdk_x11_display_get_type() -> glib::ffi::GType;
     fn vstvoice_x11_editor_new(
         surface: *mut gdk::ffi::GdkSurface,
         error: *mut c_int,
@@ -37,6 +38,26 @@ unsafe extern "C" {
     );
 }
 
+pub fn is_x11(display: &gdk::Display) -> bool {
+    use glib::translate::FromGlib;
+
+    display
+        .type_()
+        .is_a(unsafe { glib::Type::from_glib(gdk_x11_display_get_type()) })
+}
+
+pub fn open_display() -> Option<gdk::Display> {
+    let name = std::env::var("DISPLAY")
+        .ok()
+        .filter(|name| !name.is_empty())?;
+    let manager = gdk::DisplayManager::get();
+    manager
+        .list_displays()
+        .into_iter()
+        .find(|display| is_x11(display) && display.name() == name)
+        .or_else(|| gdk::Display::open(Some(&name)).filter(is_x11))
+}
+
 pub struct Window(NonNull<c_void>);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -53,7 +74,7 @@ impl Window {
         NonNull::new(unsafe { vstvoice_x11_editor_new(surface.to_glib_none().0, &mut error) })
             .map(Self)
             .ok_or_else(|| match error {
-                -1 => "The GTK window is not on X11. Start VSTVoice with GDK_BACKEND=x11 to embed this editor.".into(),
+                -1 => "Embedding this editor requires an X11 surface.".into(),
                 -2 => "The GTK window has already been closed.".into(),
                 _ => format!("Creating the X11 parent window failed (X11 error {error})."),
             })
