@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.sasungeee.vstvoice</id>
+  <name>VSTVoice</name>
+  <summary>Process live microphone audio with plugin effects</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>BSD-3-Clause</project_license>
+  <developer id="io.github.sasungeee">
+    <name>VSTVoice contributors</name>
+  </developer>
+  <description>
+    <p>Route your microphone through an effect chain and use the processed signal as a virtual microphone in other apps. VSTVoice uses PipeWire for capture, playback monitoring, and the virtual microphone.</p>
+    <p>Build your chain with VST2, VST3, and CLAP effects. Reorder or bypass plugins, adjust their parameters, and watch the output level and spectrum while you speak.</p>
+  </description>
+  <launchable type="desktop-id">io.github.sasungeee.vstvoice.desktop</launchable>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+</component>

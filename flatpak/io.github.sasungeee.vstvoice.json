@@ -1,0 +1,65 @@
+{
+    "id": "io.github.sasungeee.vstvoice",
+    "runtime": "org.gnome.Platform",
+    "runtime-version": "50",
+    "sdk": "org.gnome.Sdk",
+    "sdk-extensions": ["org.freedesktop.Sdk.Extension.rust-stable"],
+    "command": "vstvoice",
+    "finish-args": [
+        "--share=ipc",
+        "--socket=x11",
+        "--socket=wayland",
+        "--device=dri",
+        "--filesystem=xdg-run/pipewire-0:ro",
+        "--filesystem=~/.clap:ro",
+        "--filesystem=~/.vst:ro",
+        "--filesystem=~/.vst2:ro",
+        "--filesystem=~/.vst3:ro",
+        "--filesystem=~/.lxvst:ro",
+        "--filesystem=~/.local/lib/clap:ro",
+        "--filesystem=~/.local/lib/vst:ro",
+        "--filesystem=~/.local/lib/vst2:ro",
+        "--filesystem=~/.local/lib/vst3:ro",
+        "--filesystem=~/.local/lib/lxvst:ro"
+    ],
+    "add-extensions": {
+        "org.freedesktop.LinuxAudio.Plugins.LSP": {
+            "directory": "extensions/Plugins/LSP",
+            "version": "25.08",
+            "add-ld-path": "lib",
+            "no-autodownload": false
+        }
+    },
+    "build-options": {
+        "append-path": "/usr/lib/sdk/rust-stable/bin",
+        "env": {
+            "CARGO_HOME": "/run/build/vstvoice/cargo"
+        }
+    },
+    "modules": [
+        {
+            "name": "vstvoice",
+            "buildsystem": "simple",
+            "build-commands": [
+                "cargo build --release --locked --offline -p vstvoice-ui-gtk",
+                "install -Dm755 target/release/vstvoice /app/bin/vstvoice",
+                "install -Dm644 LICENSE /app/share/licenses/$FLATPAK_ID/LICENSE",
+                "install -Dm644 $FLATPAK_ID.desktop /app/share/applications/$FLATPAK_ID.desktop",
+                "install -Dm644 $FLATPAK_ID.metainfo.xml /app/share/metainfo/$FLATPAK_ID.metainfo.xml",
+                "install -Dm644 $FLATPAK_ID.svg /app/share/icons/hicolor/scalable/apps/$FLATPAK_ID.svg",
+                "install -d /app/extensions/Plugins/LSP"
+            ],
+            "sources": [
+                {"type": "file", "path": "../Cargo.toml"},
+                {"type": "file", "path": "../Cargo.lock"},
+                {"type": "file", "path": "../rust-toolchain.toml"},
+                {"type": "file", "path": "../LICENSE"},
+                {"type": "dir", "path": "../crates", "dest": "crates"},
+                {"type": "file", "path": "io.github.sasungeee.vstvoice.desktop"},
+                {"type": "file", "path": "io.github.sasungeee.vstvoice.metainfo.xml"},
+                {"type": "file", "path": "io.github.sasungeee.vstvoice.svg"},
+                "cargo-sources.json"
+            ]
+        }
+    ]
+}

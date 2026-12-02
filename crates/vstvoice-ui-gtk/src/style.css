@@ -1,0 +1,105 @@
+window.vstvoice {
+  background-color: @window_bg_color;
+  color: @window_fg_color;
+}
+
+window.vstvoice.csd,
+.vstvoice button,
+.vstvoice entry,
+.vstvoice searchentry,
+.vstvoice levelbar trough,
+.vstvoice levelbar block,
+.vstvoice scrollbar slider {
+  border-radius: 5px;
+}
+
+.vst-spectrum,
+.vst-plugin,
+.vst-settings-card {
+  border: 1px solid @borders;
+  border-radius: 5px;
+}
+
+.vst-spectrum,
+.vst-settings-card {
+  background-color: @window_bg_color;
+  background-image: linear-gradient(@card_bg_color, @card_bg_color);
+  color: @card_fg_color;
+}
+
+.vst-chain {
+  border: 1px solid @borders;
+  background-color: @sidebar_bg_color;
+  color: @sidebar_fg_color;
+}
+
+.vst-chain:backdrop {
+  background-color: @sidebar_backdrop_color;
+}
+
+.vst-plugin {
+  background-color: @view_bg_color;
+  color: @view_fg_color;
+}
+
+.vst-catalog > contents,
+.vst-chain,
+.vst-plugin-list {
+  border-radius: 5px;
+}
+
+.vst-plugin-list {
+  background-color: @view_bg_color;
+}
+
+.vst-plugin-list > viewport,
+.vst-plugin-list list {
+  background-color: transparent;
+  background-image: none;
+  color: inherit;
+}
+
+.vst-plugin-list list > row {
+  border-radius: 5px;
+  margin: 0;
+  padding: 0;
+}
+
+.vst-plugin-list list > row + row {
+  margin-top: 4px;
+}
+
+.vst-chain-slot.bypassed > label {
+  opacity: 0.65;
+}
+
+.vst-plugin-list list > row.vst-drag-source > box {
+  opacity: 0.5;
+}
+
+.vst-plugin-list list > row.vst-drop-before {
+  box-shadow: inset 0 2px @accent_bg_color;
+}
+
+.vst-plugin-list list > row.vst-drop-after {
+  box-shadow: inset 0 -2px @accent_bg_color;
+}
+
+.vst-peak {
+  font-feature-settings: "tnum";
+  font-weight: 600;
+}
+
+.vst-peak-meter.medium block.filled {
+  background-color: #e5a50a;
+  background-image: none;
+}
+
+.vst-peak-meter.clipping block.filled {
+  background-color: #e01b24;
+  background-image: none;
+}
+
+.vst-plot {
+  color: @accent_bg_color;
+}

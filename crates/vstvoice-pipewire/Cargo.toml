@@ -1,0 +1,13 @@
+[package]
+name = "vstvoice-pipewire"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+vstvoice-core.workspace = true
+
+[build-dependencies]
+cc = "1.2"
+pkg-config.workspace = true

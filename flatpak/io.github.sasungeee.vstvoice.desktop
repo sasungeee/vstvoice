@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=VSTVoice
+Comment=Process live microphone audio with plugin effects
+Exec=vstvoice
+Icon=io.github.sasungeee.vstvoice
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=Microphone;Voice;PipeWire;VST;CLAP;
+StartupNotify=true
