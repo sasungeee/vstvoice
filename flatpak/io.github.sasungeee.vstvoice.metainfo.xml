@@ -19,6 +19,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.3" date="2026-12-02">
+      <description>
+        <p>Manually added plugin folders stay visible when empty. Options can show all search folders, and the plugin catalog has a refresh button with a progress window.</p>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-12-02">
       <description>
         <p>Plugin folders appear in Options when the scan finds plugins there, including the standard home VST folders.</p>

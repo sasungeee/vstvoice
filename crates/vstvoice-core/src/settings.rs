@@ -52,6 +52,7 @@ pub struct Settings {
     pub output_device: Option<String>,
     pub listening: bool,
     pub audio_buffer: AudioBuffer,
+    pub show_all_plugin_folders: bool,
     pub plugin_directories: Vec<PathBuf>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub excluded_default_plugin_directories: Vec<PathBuf>,
@@ -62,6 +63,22 @@ pub struct Settings {
 impl Settings {
     pub fn plugin_scan_directories(&self) -> Vec<PathBuf> {
         self.merge_plugin_directories(vstvoice_vst::default_directories())
+    }
+
+    pub fn visible_plugin_directories(&self, populated: &[PathBuf]) -> Vec<PathBuf> {
+        self.filter_plugin_directories(self.plugin_scan_directories(), populated)
+    }
+
+    fn filter_plugin_directories(
+        &self,
+        mut directories: Vec<PathBuf>,
+        populated: &[PathBuf],
+    ) -> Vec<PathBuf> {
+        if !self.show_all_plugin_folders {
+            directories
+                .retain(|path| self.plugin_directories.contains(path) || populated.contains(path));
+        }
+        directories
     }
 
     fn merge_plugin_directories(&self, mut defaults: Vec<PathBuf>) -> Vec<PathBuf> {
@@ -77,9 +94,7 @@ impl Settings {
     pub fn add_plugin_directory(&mut self, path: PathBuf) {
         self.excluded_default_plugin_directories
             .retain(|excluded| excluded != &path);
-        if !self.plugin_directories.contains(&path)
-            && !vstvoice_vst::default_directories().contains(&path)
-        {
+        if !self.plugin_directories.contains(&path) {
             self.plugin_directories.push(path);
         }
     }
@@ -236,6 +251,36 @@ mod tests {
             reloaded.merge_plugin_directories(defaults),
             ["/default/vst3", "/custom/plugins"].map(PathBuf::from)
         );
+    }
+
+    #[test]
+    fn keeps_empty_manually_added_folders_visible_and_remembers_the_filter() {
+        let [populated, empty, manual] =
+            ["/default/vst3", "/default/clap", "/custom/plugins"].map(PathBuf::from);
+        let defaults = vec![populated.clone(), empty.clone()];
+        let populated_folders = std::slice::from_ref(&populated);
+        let mut settings: Settings = serde_json::from_str("{}").unwrap();
+        settings.add_plugin_directory(manual.clone());
+        let visible = |settings: &Settings| {
+            settings.filter_plugin_directories(
+                settings.merge_plugin_directories(defaults.clone()),
+                populated_folders,
+            )
+        };
+        assert_eq!(visible(&settings), [populated.clone(), manual.clone()]);
+
+        settings.show_all_plugin_folders = true;
+        let saved = serde_json::to_string(&settings).unwrap();
+        let mut reloaded: Settings = serde_json::from_str(&saved).unwrap();
+        assert_eq!(
+            visible(&reloaded),
+            [populated.clone(), empty.clone(), manual.clone()]
+        );
+
+        reloaded.add_plugin_directory(empty.clone());
+        reloaded.remove_plugin_directory(&manual);
+        reloaded.show_all_plugin_folders = false;
+        assert_eq!(visible(&reloaded), [populated, empty]);
     }
 
     #[test]

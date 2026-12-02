@@ -71,7 +71,7 @@ The manifest builds the local checkout. The ID `io.github.sasungeee.vstvoice` co
 ## Use
 
 1. Open **Options** to select the microphone, playback device, and audio buffer. **System Default** lets the PipeWire session manager choose the device. **Audio buffer** requests a PipeWire quantum of 128, 256 (default), 512, or 1024 frames at 48 kHz. Smaller buffers request lower latency, and larger buffers leave more time for plugins to finish processing. PipeWire negotiates the actual quantum with the rest of the graph. The virtual microphone and monitor each buffer one extra output block at startup and after an underrun to absorb variations in callback timing. At the default quantum, that adds about 5.3 ms.
-2. At startup, VSTVoice scans the [plugin search directories](#plugin-search-directories). Use **Add Folder** in **Options** to add another directory or remove an existing one from the list.
+2. VSTVoice scans the [plugin search directories](#plugin-search-directories) in the background at startup and when you add or remove a folder in **Options**. After installing or removing plugins, click **Refresh Plugin Catalog** next to **+** to scan again. The progress window closes when the catalog is ready.
 3. Use **+** beside **Plugin chain** to browse plugins or search by name, format, or vendor. The chain processes plugins from top to bottom. Drag a row to its new position or use the up and down arrows to move the selected plugin. Uncheck a plugin to bypass it, and check it again to resume processing with the same instance and parameters. Select a slot to edit the plugin or see its format and path in the right-hand panel. Press **Delete** while the chain has keyboard focus, or click **Remove Plugin** next to the name, then confirm the removal.
 4. Choose **VSTVoice Microphone** as the microphone in another application. Use **Listen** to start playback on your chosen output and **Stop Listening** to end playback. VSTVoice resumes your last monitoring choice at startup. Stopping local playback leaves the virtual microphone available.
 
@@ -95,7 +95,7 @@ VSTVoice searches existing `~/.clap`, `~/.vst3`, `~/.vst`, `~/.vst2`, and `~/.lx
 
 VSTVoice also checks for a `vst3` directory next to its executable. To extend the search, set `CLAP_PATH`, `VST_PATH`, `VST2_PATH`, `LXVST_PATH`, or `VST3_PATH` to a colon-separated list of absolute directories. The scanner searches each existing directory recursively and scans symlink aliases only once.
 
-**Options → Plugin folders** shows each search directory where VSTVoice finds a VST2, VST3, or CLAP plugin, including `~/.vst` and `~/.vst3` when they contain plugins. Empty folders remain eligible for future scans.
+**Options → Plugin folders** always shows folders you add with **Add Folder**. By default, it also shows automatic search folders where VSTVoice finds a VST2, VST3, or CLAP plugin. Enable **Show all search folders** to display existing automatic search folders even when they are empty. Empty search folders remain eligible for future scans.
 
 ## Workspace
 

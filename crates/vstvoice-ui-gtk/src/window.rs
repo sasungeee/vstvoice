@@ -7,11 +7,11 @@ use std::{
 use gtk::{glib, prelude::*};
 use vstvoice_core::{SlotId, SlotView};
 use vstvoice_pipewire::{AudioStatus, StreamState};
-use vstvoice_vst::{EditorError, PluginDescriptor, PluginInstance, ScanReport};
+use vstvoice_vst::{EditorError, PluginDescriptor, PluginInstance, ScanProgress, ScanReport};
 
 use crate::{
     editor::{self, EmbeddedEditor},
-    model::Model,
+    model::{Model, ScanUpdate},
     options::{Options, clear},
     reorder,
     spectrum::SpectrumPanel,
@@ -66,8 +66,8 @@ pub fn open(app: &gtk::Application) {
         }
         view.model.poll_plugins();
         view.update_native_editor(&window);
-        if let Some(report) = view.model.scan_result() {
-            view.update_catalog(report);
+        if let Some(update) = view.model.scan_update() {
+            view.update_scan(update);
         }
         let now = std::time::Instant::now();
         if now >= next_save {
@@ -105,6 +105,7 @@ struct MainView {
     catalog: gtk::ListBox,
     catalog_empty: gtk::Label,
     plugins: RefCell<Vec<PluginDescriptor>>,
+    scan_dialog: RefCell<Option<ScanDialog>>,
     add_plugin: gtk::MenuButton,
     listen: gtk::Button,
     status: gtk::Label,
@@ -161,6 +162,9 @@ impl MainView {
         let move_down = icon_button("go-down-symbolic", "Move Plugin Down");
         header.append(&move_up);
         header.append(&move_down);
+
+        let refresh_plugins = icon_button("view-refresh-symbolic", "Refresh Plugin Catalog");
+        header.append(&refresh_plugins);
 
         let add_plugin = gtk::MenuButton::builder()
             .icon_name("list-add-symbolic")
@@ -261,6 +265,7 @@ impl MainView {
             catalog,
             catalog_empty,
             plugins: RefCell::new(Vec::new()),
+            scan_dialog: RefCell::new(None),
             add_plugin,
             listen,
             status,
@@ -383,6 +388,13 @@ impl MainView {
         }
 
         let weak = Rc::downgrade(&view);
+        refresh_plugins.connect_clicked(move |_| {
+            if let Some(view) = weak.upgrade() {
+                view.refresh_plugins();
+            }
+        });
+
+        let weak = Rc::downgrade(&view);
         options_button.connect_clicked(move |_| {
             if let Some(view) = weak.upgrade() {
                 view.open_options();
@@ -419,7 +431,39 @@ impl MainView {
         });
         self.options.replace(Some(options.clone()));
         options.dialog.present();
+    }
+
+    fn refresh_plugins(&self) {
+        if self.scan_dialog.borrow().is_some() {
+            return;
+        }
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        self.add_plugin.popdown();
+        let dialog = ScanDialog::new(&window);
+        dialog.window.present();
+        self.scan_dialog.replace(Some(dialog));
         self.model.scan();
+    }
+
+    fn update_scan(&self, update: ScanUpdate) {
+        match update {
+            ScanUpdate::Progress(progress) => {
+                if let Some(dialog) = self.scan_dialog.borrow().as_ref() {
+                    dialog.update(progress);
+                }
+                return;
+            }
+            ScanUpdate::Finished(report) => self.update_catalog(report),
+            ScanUpdate::Failed => {
+                self.set_scan_message(Some("The plugin scan stopped unexpectedly.".into()));
+                self.update_catalog_placeholder();
+            }
+        }
+        if let Some(dialog) = self.scan_dialog.take() {
+            dialog.window.destroy();
+        }
     }
 
     fn update_catalog(&self, report: ScanReport) {
@@ -439,13 +483,7 @@ impl MainView {
                 issue.error
             )
         });
-        if message != *self.scan_message.borrow() {
-            if let Some(options) = self.options.borrow().as_ref() {
-                let config_message = self.model.config_message.borrow();
-                options.show_message(config_message.as_deref().or(message.as_deref()));
-            }
-            self.scan_message.replace(message);
-        }
+        self.set_scan_message(message);
 
         while let Some(row) = self.catalog.row_at_index(0) {
             self.catalog.remove(&row);
@@ -465,17 +503,21 @@ impl MainView {
         self.update_catalog_placeholder();
     }
 
+    fn set_scan_message(&self, message: Option<String>) {
+        if message != *self.scan_message.borrow() {
+            if let Some(options) = self.options.borrow().as_ref() {
+                let config_message = self.model.config_message.borrow();
+                options.show_message(config_message.as_deref().or(message.as_deref()));
+            }
+            self.scan_message.replace(message);
+        }
+    }
+
     fn update_catalog_placeholder(&self) {
         let text = if !self.plugins.borrow().is_empty() {
             "No matching plugins."
-        } else if self
-            .model
-            .settings
-            .borrow()
-            .plugin_scan_directories()
-            .is_empty()
-        {
-            "Add a plugin folder in Options."
+        } else if self.model.is_scanning() {
+            "Scanning plugin folders…"
         } else {
             "No plugins found in your folders."
         };
@@ -814,7 +856,11 @@ impl MainView {
 
     fn refresh_audio(&self) {
         let config_message = self.model.config_message.borrow();
-        let config = config_message.as_deref().unwrap_or_default();
+        let scan_message = self.scan_message.borrow();
+        let config = config_message
+            .as_deref()
+            .or(scan_message.as_deref())
+            .unwrap_or_default();
         if self.config_status.label() != config {
             self.config_status.set_text(config);
             self.config_status.set_visible(!config.is_empty());
@@ -835,6 +881,53 @@ impl MainView {
         if self.status.tooltip_text().as_deref() != details {
             self.status.set_tooltip_text(details);
         }
+    }
+}
+
+struct ScanDialog {
+    window: gtk::Window,
+    progress: gtk::ProgressBar,
+}
+
+impl ScanDialog {
+    fn new(parent: &gtk::ApplicationWindow) -> Self {
+        let progress = gtk::ProgressBar::builder()
+            .show_text(true)
+            .text("Preparing scan…")
+            .build();
+        set_margins(&progress, 24);
+        let window = gtk::Window::builder()
+            .title("Refreshing Plugin Catalog")
+            .transient_for(parent)
+            .destroy_with_parent(true)
+            .modal(true)
+            .deletable(false)
+            .resizable(false)
+            .default_width(360)
+            .child(&progress)
+            .build();
+        window.add_css_class("vstvoice");
+        center_on_parent(&window, parent);
+        Self { window, progress }
+    }
+
+    fn update(&self, progress: ScanProgress) {
+        let (completed, total, offset, label) = match progress {
+            ScanProgress::Folders { completed, total } => {
+                (completed, total, 0.0, "folders scanned")
+            }
+            ScanProgress::Modules { completed, total } => {
+                (completed, total, 0.5, "plugin modules checked")
+            }
+        };
+        let fraction = if total == 0 {
+            1.0
+        } else {
+            completed as f64 / total as f64
+        };
+        self.progress.set_fraction(offset + fraction * 0.5);
+        self.progress
+            .set_text(Some(&format!("{completed} of {total} {label}")));
     }
 }
 

@@ -55,6 +55,10 @@ impl Options {
         folder_header.append(&add);
         body.append(&folder_header);
 
+        let show_all = gtk::CheckButton::with_label("Show all search folders");
+        show_all.set_active(model.settings.borrow().show_all_plugin_folders);
+        body.append(&show_all);
+
         let folders = gtk::Box::new(gtk::Orientation::Vertical, 0);
         folders.add_css_class("vst-settings-card");
         body.append(&folders);
@@ -94,6 +98,18 @@ impl Options {
             model,
         });
         options.refresh_folders();
+
+        let weak = Rc::downgrade(&options);
+        show_all.connect_toggled(move |button| {
+            let Some(options) = weak.upgrade() else {
+                return;
+            };
+            let active = button.is_active();
+            if !options.update_folders(|settings| settings.show_all_plugin_folders = active) {
+                let saved = options.model.settings.borrow().show_all_plugin_folders;
+                button.set_active(saved);
+            }
+        });
 
         let parent = options.dialog.downgrade();
         let weak = Rc::downgrade(&options);
@@ -166,32 +182,44 @@ impl Options {
             .model
             .settings
             .borrow()
-            .plugin_scan_directories()
+            .plugin_directories
             .contains(&path)
         {
-            self.show_message(Some("This folder is already scanned."));
+            self.show_message(Some("This folder has already been added."));
             return;
         }
         self.update_folders(|settings| settings.add_plugin_directory(path));
     }
 
-    fn update_folders(self: &Rc<Self>, change: impl FnOnce(&mut vstvoice_core::Settings)) {
+    fn update_folders(self: &Rc<Self>, change: impl FnOnce(&mut vstvoice_core::Settings)) -> bool {
         match self.model.save(change) {
-            Ok(_) => {
-                self.show_message(None);
+            Ok(changed) => {
+                if changed {
+                    self.refresh_folders();
+                    self.show_message(None);
+                }
+                true
             }
-            Err(error) => self.show_message(Some(&format!("Could not save settings. {error}"))),
+            Err(error) => {
+                self.show_message(Some(&format!("Could not save settings. {error}")));
+                false
+            }
         }
     }
 
     pub fn refresh_folders(self: &Rc<Self>) {
         clear(&self.folders);
-        let folders = self.model.plugin_folders();
-        if folders.as_ref().is_none_or(Vec::is_empty) {
-            let text = if folders.is_none() {
+        let populated = self.model.plugin_folders();
+        let settings = self.model.settings.borrow();
+        let folders = settings.visible_plugin_directories(populated.as_deref().unwrap_or_default());
+        if folders.is_empty() {
+            let text = if populated.is_none()
+                && self.model.is_scanning()
+                && !settings.show_all_plugin_folders
+            {
                 "Scanning plugin folders…"
             } else {
-                "No folders with plugins found"
+                "No plugin folders to show"
             };
             let label = gtk::Label::new(Some(text));
             label.set_xalign(0.0);
@@ -201,7 +229,7 @@ impl Options {
             return;
         }
 
-        for (index, path) in folders.into_iter().flatten().enumerate() {
+        for (index, path) in folders.into_iter().enumerate() {
             if index > 0 {
                 self.folders
                     .append(&gtk::Separator::new(gtk::Orientation::Horizontal));

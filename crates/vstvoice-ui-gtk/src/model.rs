@@ -3,7 +3,7 @@ use std::{
     io,
     path::PathBuf,
     rc::Rc,
-    sync::mpsc::{self, Receiver, Sender},
+    sync::mpsc::{self, Receiver, Sender, TryRecvError},
     thread,
 };
 
@@ -13,7 +13,8 @@ use vstvoice_core::{
 };
 use vstvoice_pipewire::{AudioService, Routing};
 use vstvoice_vst::{
-    PluginDescriptor, PluginInstance, PluginLoader, PluginSlot, ScanReport, scan_directories,
+    PluginDescriptor, PluginInstance, PluginLoader, PluginSlot, ScanProgress, ScanReport,
+    scan_catalog,
 };
 
 enum SlotInstance {
@@ -27,6 +28,12 @@ struct ScanJob {
     folders: Vec<PathBuf>,
 }
 
+pub enum ScanUpdate {
+    Progress(ScanProgress),
+    Finished(ScanReport),
+    Failed,
+}
+
 pub struct Model {
     pub chain: PluginChain,
     pub meter: Meter,
@@ -35,8 +42,9 @@ pub struct Model {
     pub config_message: RefCell<Option<String>>,
     store: Option<SettingsStore>,
     request: Sender<ScanJob>,
-    response: Receiver<(u64, ScanReport)>,
+    response: Receiver<(u64, ScanUpdate)>,
     revision: Cell<u64>,
+    scan_pending: Cell<bool>,
     plugin_folders: RefCell<Option<Vec<PathBuf>>>,
     plugin_loader: RefCell<PluginLoader>,
     plugins: RefCell<Vec<(SlotId, SlotInstance)>>,
@@ -67,11 +75,13 @@ impl Model {
             let executable = std::env::current_exe().ok();
             while let Ok(job) = jobs.recv() {
                 let job = jobs.try_iter().last().unwrap_or(job);
-                let mut report = scan_directories(&job.folders);
-                if let Some(executable) = &executable {
-                    report.read_native_metadata(executable);
-                }
-                if results.send((job.revision, report)).is_err() {
+                let report = scan_catalog(&job.folders, executable.as_deref(), |progress| {
+                    let _ = results.send((job.revision, ScanUpdate::Progress(progress)));
+                });
+                if results
+                    .send((job.revision, ScanUpdate::Finished(report)))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -97,6 +107,7 @@ impl Model {
             request,
             response,
             revision: Cell::new(0),
+            scan_pending: Cell::new(false),
             plugin_folders: RefCell::new(None),
             plugin_loader: RefCell::new(plugin_loader),
             plugins: RefCell::new(plugins),
@@ -107,23 +118,44 @@ impl Model {
     pub fn scan(&self) {
         let revision = self.revision.get() + 1;
         self.revision.set(revision);
+        self.scan_pending.set(true);
         let _ = self.request.send(ScanJob {
             revision,
             folders: self.settings.borrow().plugin_scan_directories(),
         });
     }
 
-    pub fn scan_result(&self) -> Option<ScanReport> {
-        let (_, report) = self
-            .response
-            .try_iter()
-            .find(|(revision, _)| *revision == self.revision.get())?;
-        self.plugin_folders.replace(Some(report.plugin_folders()));
-        Some(report)
+    pub fn scan_update(&self) -> Option<ScanUpdate> {
+        if !self.scan_pending.get() {
+            return None;
+        }
+        let mut latest = None;
+        loop {
+            match self.response.try_recv() {
+                Ok((revision, update)) if revision == self.revision.get() => match update {
+                    ScanUpdate::Finished(report) => {
+                        self.scan_pending.set(false);
+                        self.plugin_folders.replace(Some(report.plugin_folders()));
+                        return Some(ScanUpdate::Finished(report));
+                    }
+                    update => latest = Some(update),
+                },
+                Ok(_) => {}
+                Err(TryRecvError::Empty) => return latest,
+                Err(TryRecvError::Disconnected) => {
+                    self.scan_pending.set(false);
+                    return Some(ScanUpdate::Failed);
+                }
+            }
+        }
     }
 
     pub fn plugin_folders(&self) -> Option<Vec<PathBuf>> {
         self.plugin_folders.borrow().clone()
+    }
+
+    pub fn is_scanning(&self) -> bool {
+        self.scan_pending.get()
     }
 
     pub fn save(&self, change: impl FnOnce(&mut Settings)) -> io::Result<bool> {

@@ -32,13 +32,22 @@ pub(super) struct Metadata {
 impl ScanReport {
     /// Read native metadata in a separate process so a broken plugin cannot stop the scan.
     pub fn read_native_metadata(&mut self, executable: &Path) {
+        self.read_native_metadata_with_progress(executable, |_, _| {});
+    }
+
+    fn read_native_metadata_with_progress(
+        &mut self,
+        executable: &Path,
+        mut progress: impl FnMut(usize, usize),
+    ) {
         let mut plugins = Vec::new();
-        for plugin in self.plugins.drain(..) {
-            if plugin.id.is_some() || plugin.is_wine_bridge() {
-                plugins.push(plugin);
-                continue;
-            }
-            if let Some(entries) = probe(executable, &plugin) {
+        let total = self.plugins.len();
+        progress(0, total);
+        for (index, plugin) in self.plugins.drain(..).enumerate() {
+            let entries = (plugin.id.is_none() && !plugin.is_wine_bridge())
+                .then(|| probe(executable, &plugin))
+                .flatten();
+            if let Some(entries) = entries {
                 let mut seen = HashSet::new();
                 plugins.extend(entries.into_iter().filter_map(|metadata| {
                     if !seen.insert(metadata.id.clone()) {
@@ -55,6 +64,7 @@ impl ScanReport {
             } else {
                 plugins.push(plugin);
             }
+            progress(index + 1, total);
         }
         self.plugins = plugins;
         sort_plugins(&mut self.plugins);
@@ -246,6 +256,28 @@ pub struct ScanReport {
     modules_by_folder: Vec<(PathBuf, HashSet<PathBuf>)>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScanProgress {
+    Folders { completed: usize, total: usize },
+    Modules { completed: usize, total: usize },
+}
+
+pub fn scan_catalog(
+    directories: &[PathBuf],
+    executable: Option<&Path>,
+    mut progress: impl FnMut(ScanProgress),
+) -> ScanReport {
+    let mut report = scan_directories_with_progress(directories, |completed, total| {
+        progress(ScanProgress::Folders { completed, total });
+    });
+    if let Some(executable) = executable {
+        report.read_native_metadata_with_progress(executable, |completed, total| {
+            progress(ScanProgress::Modules { completed, total });
+        });
+    }
+    report
+}
+
 impl ScanReport {
     pub fn plugin_folders(&self) -> Vec<PathBuf> {
         let plugins: HashSet<_> = self.plugins.iter().map(|plugin| &plugin.path).collect();
@@ -259,12 +291,22 @@ impl ScanReport {
 
 /// Discover candidates without loading or executing plugin binaries.
 pub fn scan_directories(directories: &[PathBuf]) -> ScanReport {
+    scan_directories_with_progress(directories, |_, _| {})
+}
+
+fn scan_directories_with_progress(
+    directories: &[PathBuf],
+    mut progress: impl FnMut(usize, usize),
+) -> ScanReport {
     let mut report = ScanReport::default();
     let mut plugins = HashSet::new();
 
-    for folder in directories.iter().rev() {
+    let total = directories.len();
+    progress(0, total);
+    for (index, folder) in directories.iter().rev().enumerate() {
         let modules = scan_folder(folder, &mut plugins, &mut report);
         report.modules_by_folder.push((folder.clone(), modules));
+        progress(index + 1, total);
     }
     report.modules_by_folder.reverse();
     sort_plugins(&mut report.plugins);
@@ -637,8 +679,35 @@ mod tests {
         )
         .unwrap();
         fs::set_permissions(&probe, fs::Permissions::from_mode(0o700)).unwrap();
-        let mut report = scan_directories(std::slice::from_ref(&root.0));
-        report.read_native_metadata(&probe);
+        let mut updates = Vec::new();
+        let report = scan_catalog(std::slice::from_ref(&root.0), Some(&probe), |update| {
+            updates.push(update);
+        });
+        assert_eq!(
+            updates,
+            [
+                ScanProgress::Folders {
+                    completed: 0,
+                    total: 1
+                },
+                ScanProgress::Folders {
+                    completed: 1,
+                    total: 1
+                },
+                ScanProgress::Modules {
+                    completed: 0,
+                    total: 2
+                },
+                ScanProgress::Modules {
+                    completed: 1,
+                    total: 2
+                },
+                ScanProgress::Modules {
+                    completed: 2,
+                    total: 2
+                },
+            ]
+        );
         let [native, bridge] = report.plugins.as_slice() else {
             panic!("expected both effects in the catalog");
         };

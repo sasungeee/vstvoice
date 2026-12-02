@@ -5,7 +5,10 @@ mod scan;
 mod state;
 
 pub use host::{EditorError, NativeEditor, ParameterControl, PluginInstance, PluginLoader};
-pub use scan::{ScanIssue, ScanReport, default_directories, metadata_probe, scan_directories};
+pub use scan::{
+    ScanIssue, ScanProgress, ScanReport, default_directories, metadata_probe, scan_catalog,
+    scan_directories,
+};
 pub use state::PluginState;
 
 use std::{fmt, path::PathBuf};
