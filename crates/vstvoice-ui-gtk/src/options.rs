@@ -178,31 +178,30 @@ impl Options {
     fn update_folders(self: &Rc<Self>, change: impl FnOnce(&mut vstvoice_core::Settings)) {
         match self.model.save(change) {
             Ok(_) => {
-                self.refresh_folders();
                 self.show_message(None);
             }
             Err(error) => self.show_message(Some(&format!("Could not save settings. {error}"))),
         }
     }
 
-    fn refresh_folders(self: &Rc<Self>) {
+    pub fn refresh_folders(self: &Rc<Self>) {
         clear(&self.folders);
-        let mut folders = self.model.settings.borrow().plugin_scan_directories();
-        if let Some(home) = std::env::home_dir() {
-            for path in [home.join(".vst"), home.join(".vst3")] {
-                let resolved = path.canonicalize().ok();
-                folders.retain(|folder| folder != &path && resolved.as_ref() != Some(folder));
-            }
-        }
-        if folders.is_empty() {
-            let label = gtk::Label::new(Some("No folders added"));
+        let folders = self.model.plugin_folders();
+        if folders.as_ref().is_none_or(Vec::is_empty) {
+            let text = if folders.is_none() {
+                "Scanning plugin folders…"
+            } else {
+                "No folders with plugins found"
+            };
+            let label = gtk::Label::new(Some(text));
             label.set_xalign(0.0);
             label.add_css_class("dim-label");
             set_margins(&label, 12);
             self.folders.append(&label);
+            return;
         }
 
-        for (index, path) in folders.iter().enumerate() {
+        for (index, path) in folders.into_iter().flatten().enumerate() {
             if index > 0 {
                 self.folders
                     .append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -222,7 +221,6 @@ impl Options {
             remove.update_property(&[gtk::accessible::Property::Label("Remove Folder")]);
             row.append(&remove);
             let weak = Rc::downgrade(self);
-            let path = path.clone();
             remove.connect_clicked(move |_| {
                 if let Some(options) = weak.upgrade() {
                     options.update_folders(|settings| settings.remove_plugin_directory(&path));

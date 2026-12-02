@@ -37,6 +37,7 @@ pub struct Model {
     request: Sender<ScanJob>,
     response: Receiver<(u64, ScanReport)>,
     revision: Cell<u64>,
+    plugin_folders: RefCell<Option<Vec<PathBuf>>>,
     plugin_loader: RefCell<PluginLoader>,
     plugins: RefCell<Vec<(SlotId, SlotInstance)>>,
     settings_save_pending: Cell<bool>,
@@ -96,6 +97,7 @@ impl Model {
             request,
             response,
             revision: Cell::new(0),
+            plugin_folders: RefCell::new(None),
             plugin_loader: RefCell::new(plugin_loader),
             plugins: RefCell::new(plugins),
             settings_save_pending: Cell::new(false),
@@ -112,10 +114,16 @@ impl Model {
     }
 
     pub fn scan_result(&self) -> Option<ScanReport> {
-        self.response
+        let (_, report) = self
+            .response
             .try_iter()
-            .find(|(revision, _)| *revision == self.revision.get())
-            .map(|(_, report)| report)
+            .find(|(revision, _)| *revision == self.revision.get())?;
+        self.plugin_folders.replace(Some(report.plugin_folders()));
+        Some(report)
+    }
+
+    pub fn plugin_folders(&self) -> Option<Vec<PathBuf>> {
+        self.plugin_folders.borrow().clone()
     }
 
     pub fn save(&self, change: impl FnOnce(&mut Settings)) -> io::Result<bool> {

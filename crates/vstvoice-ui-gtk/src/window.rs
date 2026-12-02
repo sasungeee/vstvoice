@@ -423,6 +423,9 @@ impl MainView {
     }
 
     fn update_catalog(&self, report: ScanReport) {
+        if let Some(options) = self.options.borrow().as_ref() {
+            options.refresh_folders();
+        }
         let message = report.issues.first().map(|issue| {
             let more = report.issues.len() - 1;
             let suffix = if more > 0 {

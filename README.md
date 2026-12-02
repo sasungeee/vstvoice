@@ -95,7 +95,7 @@ VSTVoice searches existing `~/.clap`, `~/.vst3`, `~/.vst`, `~/.vst2`, and `~/.lx
 
 VSTVoice also checks for a `vst3` directory next to its executable. To extend the search, set `CLAP_PATH`, `VST_PATH`, `VST2_PATH`, `LXVST_PATH`, or `VST3_PATH` to a colon-separated list of absolute directories. The scanner searches each existing directory recursively and scans symlink aliases only once.
 
-The default `~/.vst` and `~/.vst3` paths are hidden in **Options → Plugin folders** and included in automatic scans.
+**Options → Plugin folders** shows each search directory where VSTVoice finds a VST2, VST3, or CLAP plugin, including `~/.vst` and `~/.vst3` when they contain plugins. Empty folders remain eligible for future scans.
 
 ## Workspace
 

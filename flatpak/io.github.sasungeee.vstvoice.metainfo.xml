@@ -19,6 +19,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.2" date="2026-12-02">
+      <description>
+        <p>Plugin folders appear in Options when the scan finds plugins there, including the standard home VST folders.</p>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-02">
       <description>
         <p>Both Linux packages open embedded plugin editors through XWayland by default. When VSTVoice runs on native Wayland, it can open plugin editors in separate XWayland windows.</p>

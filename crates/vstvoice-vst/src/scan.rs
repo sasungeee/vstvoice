@@ -243,15 +243,42 @@ pub struct ScanIssue {
 pub struct ScanReport {
     pub plugins: Vec<PluginDescriptor>,
     pub issues: Vec<ScanIssue>,
+    modules_by_folder: Vec<(PathBuf, HashSet<PathBuf>)>,
+}
+
+impl ScanReport {
+    pub fn plugin_folders(&self) -> Vec<PathBuf> {
+        let plugins: HashSet<_> = self.plugins.iter().map(|plugin| &plugin.path).collect();
+        self.modules_by_folder
+            .iter()
+            .filter(|(_, modules)| modules.iter().any(|module| plugins.contains(module)))
+            .map(|(folder, _)| folder.clone())
+            .collect()
+    }
 }
 
 /// Discover candidates without loading or executing plugin binaries.
 pub fn scan_directories(directories: &[PathBuf]) -> ScanReport {
     let mut report = ScanReport::default();
-    let mut visited = HashSet::new();
     let mut plugins = HashSet::new();
-    let mut pending = directories.to_vec();
 
+    for folder in directories.iter().rev() {
+        let modules = scan_folder(folder, &mut plugins, &mut report);
+        report.modules_by_folder.push((folder.clone(), modules));
+    }
+    report.modules_by_folder.reverse();
+    sort_plugins(&mut report.plugins);
+    report
+}
+
+fn scan_folder(
+    folder: &Path,
+    plugins: &mut HashSet<PathBuf>,
+    report: &mut ScanReport,
+) -> HashSet<PathBuf> {
+    let mut visited = HashSet::new();
+    let mut modules = HashSet::new();
+    let mut pending = vec![folder.to_path_buf()];
     while let Some(directory) = pending.pop() {
         let result = directory.canonicalize().and_then(|path| {
             if visited.insert(path.clone()) {
@@ -265,7 +292,11 @@ pub fn scan_directories(directories: &[PathBuf]) -> ScanReport {
                 for entry in entries {
                     match entry {
                         Ok(entry) => {
-                            inspect(&entry.path(), &mut pending, &mut plugins, &mut report)
+                            if let Some(module) =
+                                inspect(&entry.path(), &mut pending, plugins, report)
+                            {
+                                modules.insert(module);
+                            }
                         }
                         Err(error) => report.issues.push(ScanIssue {
                             path: directory.clone(),
@@ -282,8 +313,7 @@ pub fn scan_directories(directories: &[PathBuf]) -> ScanReport {
         }
     }
 
-    sort_plugins(&mut report.plugins);
-    report
+    modules
 }
 
 fn sort_plugins(plugins: &mut [PluginDescriptor]) {
@@ -300,7 +330,7 @@ fn inspect(
     pending: &mut Vec<PathBuf>,
     plugins: &mut HashSet<PathBuf>,
     report: &mut ScanReport,
-) {
+) -> Option<PathBuf> {
     let metadata = match path.metadata() {
         Ok(metadata) => metadata,
         Err(error) => {
@@ -308,7 +338,7 @@ fn inspect(
                 path: path.to_path_buf(),
                 error,
             });
-            return;
+            return None;
         }
     };
 
@@ -328,8 +358,8 @@ fn inspect(
 
     if let Some(format) = format {
         match path.canonicalize() {
-            Ok(canonical) if plugins.insert(canonical.clone()) => {
-                let plugin = describe(path, canonical, format);
+            Ok(canonical) if !plugins.contains(&canonical) => {
+                let plugin = describe(path, canonical.clone(), format);
                 if format != PluginFormat::Vst2
                     || host::binary_path(&plugin)
                         .ok()
@@ -337,11 +367,11 @@ fn inspect(
                         .is_some()
                 {
                     report.plugins.push(plugin);
-                } else {
-                    plugins.remove(&plugin.path);
+                    plugins.insert(canonical.clone());
+                    return Some(canonical);
                 }
             }
-            Ok(_) => {}
+            Ok(canonical) => return Some(canonical),
             Err(error) => report.issues.push(ScanIssue {
                 path: path.to_path_buf(),
                 error,
@@ -350,6 +380,7 @@ fn inspect(
     } else if metadata.is_dir() {
         pending.push(path.to_path_buf());
     }
+    None
 }
 
 fn describe(path: &Path, canonical: PathBuf, format: PluginFormat) -> PluginDescriptor {
@@ -539,6 +570,45 @@ mod tests {
                 .iter()
                 .any(|item| item.format == PluginFormat::Clap)
         );
+    }
+
+    #[test]
+    fn reports_only_search_folders_with_catalog_plugins() {
+        let root = TestDirectory(
+            std::env::temp_dir().join(format!("vstvoice-folders-{}", std::process::id())),
+        );
+        let vst2 = root.0.join(".vst");
+        let vst3 = root.0.join(".vst3");
+        let nested = vst3.join("vendor");
+        let empty = root.0.join(".vst2");
+        let external = root.0.join("external");
+        for directory in [&vst2, &nested, &empty, &external] {
+            fs::create_dir_all(directory).unwrap();
+        }
+        compile_library(
+            &external.join("voice.so"),
+            "void VSTPluginMain(void) {}",
+            None,
+        );
+        symlink(external.join("voice.so"), vst2.join("voice.so")).unwrap();
+        fs::create_dir(nested.join("Effect.vst3")).unwrap();
+        fs::write(empty.join("readme.txt"), []).unwrap();
+        symlink(&vst3, nested.join("cycle")).unwrap();
+
+        let folders = [vst2, empty, vst3, nested];
+        let mut report = scan_directories(&folders);
+
+        assert!(report.issues.is_empty());
+        assert_eq!(report.plugins.len(), 2);
+        assert_eq!(
+            report.plugin_folders(),
+            [0, 2, 3].map(|index| folders[index].clone())
+        );
+
+        report
+            .plugins
+            .retain(|plugin| plugin.format == PluginFormat::Vst2);
+        assert_eq!(report.plugin_folders(), [folders[0].clone()]);
     }
 
     #[test]
