@@ -20,6 +20,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.5" date="2026-12-03">
+      <description>
+        <p>VST3 editors that register several file descriptors with one event handler now receive events from each descriptor. This fixes the blank BasePitch editor on Linux.</p>
+      </description>
+    </release>
     <release version="0.1.4" date="2026-12-03">
       <description>
         <p>Live monitoring compensates for capture and playback clock drift. The plugin catalog is cached between launches. Folder changes take effect on the next launch or when you refresh the catalog.</p>

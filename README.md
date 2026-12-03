@@ -124,6 +124,10 @@ git diff --cached --check
 
 Run a focused test with `cargo test --locked -p vstvoice-core reports_the_level_and_frequency_of_a_sine_wave`.
 
+## Contributors
+
+sasungeee maintains VSTVoice. OpenAI Codex co-authored the VST3 event handling fix for embedded editors in v0.1.5.
+
 ## License
 
 VSTVoice is distributed under the [BSD 3-Clause License](LICENSE).

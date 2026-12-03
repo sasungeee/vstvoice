@@ -446,7 +446,7 @@ type Timer = (Instant, Duration, ComPtr<ITimerHandler>);
 #[derive(Default)]
 struct Host {
     size: Cell<Option<(u32, u32)>>,
-    handlers: RefCell<HashMap<usize, (i32, ComPtr<IEventHandler>)>>,
+    handlers: RefCell<HashMap<(usize, i32), ComPtr<IEventHandler>>>,
     timers: RefCell<HashMap<usize, Timer>>,
 }
 
@@ -456,19 +456,13 @@ impl Class for Host {
 
 impl Host {
     fn poll(&self) {
-        let ready: Vec<_> = self
-            .handlers
-            .borrow()
-            .iter()
-            .filter(|(_, (fd, _))| {
-                ready_events(*fd, libc::POLLIN) & (libc::POLLIN | libc::POLLERR | libc::POLLHUP)
-                    != 0
-            })
-            .map(|(&key, _)| key)
-            .collect();
-        for key in ready {
+        let registrations: Vec<_> = self.handlers.borrow().keys().copied().collect();
+        for key @ (_, fd) in registrations {
             let handler = self.handlers.borrow().get(&key).cloned();
-            if let Some((fd, handler)) = handler {
+            if let Some(handler) = handler
+                && ready_events(fd, libc::POLLIN) & (libc::POLLIN | libc::POLLERR | libc::POLLHUP)
+                    != 0
+            {
                 unsafe { handler.onFDIsSet(fd) };
             }
         }
@@ -519,13 +513,15 @@ impl IRunLoopTrait for Host {
         };
         self.handlers
             .borrow_mut()
-            .insert(handler as usize, (fd, reference.to_com_ptr()));
+            .insert((handler as usize, fd), reference.to_com_ptr());
         kResultOk
     }
 
     unsafe fn unregisterEventHandler(&self, handler: *mut IEventHandler) -> tresult {
-        let removed = self.handlers.borrow_mut().remove(&(handler as usize));
-        if removed.is_some() {
+        let mut handlers = self.handlers.borrow_mut();
+        let previous_len = handlers.len();
+        handlers.retain(|&(key, _), _| key != handler as usize);
+        if handlers.len() < previous_len {
             kResultOk
         } else {
             kResultFalse
@@ -591,4 +587,67 @@ fn utf16_buffer(buffer: &[u16]) -> Option<String> {
     let text = String::from_utf16_lossy(&buffer[..end]);
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{Write, pipe},
+        os::fd::AsRawFd,
+    };
+
+    use super::*;
+
+    #[derive(Default)]
+    struct RecordingHandler {
+        calls: RefCell<Vec<i32>>,
+    }
+
+    impl Class for RecordingHandler {
+        type Interfaces = (IEventHandler,);
+    }
+
+    impl IEventHandlerTrait for RecordingHandler {
+        unsafe fn onFDIsSet(&self, fd: i32) {
+            self.calls.borrow_mut().push(fd);
+        }
+    }
+
+    #[test]
+    fn run_loop_dispatches_each_fd_until_handler_is_unregistered() {
+        let host = Host::default();
+        let recorder = ComWrapper::new(RecordingHandler::default());
+        let handler = recorder.to_com_ptr::<IEventHandler>().unwrap();
+        let (first, mut first_writer) = pipe().unwrap();
+        let (second, mut second_writer) = pipe().unwrap();
+
+        for fd in [first.as_raw_fd(), second.as_raw_fd()] {
+            assert_eq!(
+                unsafe { host.registerEventHandler(handler.as_ptr(), fd) },
+                kResultOk
+            );
+        }
+        first_writer.write_all(b"a").unwrap();
+        host.poll();
+        assert_eq!(recorder.calls.take(), [first.as_raw_fd()]);
+
+        second_writer.write_all(b"b").unwrap();
+        host.poll();
+        let mut calls = recorder.calls.take();
+        calls.sort_unstable();
+        let mut expected = [first.as_raw_fd(), second.as_raw_fd()];
+        expected.sort_unstable();
+        assert_eq!(calls, expected);
+
+        assert_eq!(
+            unsafe { host.unregisterEventHandler(handler.as_ptr()) },
+            kResultOk
+        );
+        host.poll();
+        assert!(recorder.calls.borrow().is_empty());
+        assert_eq!(
+            unsafe { host.unregisterEventHandler(handler.as_ptr()) },
+            kResultFalse
+        );
+    }
 }
