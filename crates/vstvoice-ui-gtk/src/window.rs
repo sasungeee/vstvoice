@@ -5,9 +5,9 @@ use std::{
 };
 
 use gtk::{glib, prelude::*};
-use vstvoice_core::{SlotId, SlotView};
+use vstvoice_core::{CatalogRequest, PluginCatalog, SlotId, SlotView};
 use vstvoice_pipewire::{AudioStatus, StreamState};
-use vstvoice_vst::{EditorError, PluginDescriptor, PluginInstance, ScanProgress, ScanReport};
+use vstvoice_vst::{EditorError, PluginDescriptor, PluginInstance, ScanProgress};
 
 use crate::{
     editor::{self, EmbeddedEditor},
@@ -32,7 +32,7 @@ pub fn open(app: &gtk::Application) {
     window.set_child(Some(&workspace));
     window.add_css_class("vstvoice");
     window.present();
-    view.model.scan();
+    view.model.scan(CatalogRequest::Startup);
 
     let weak = Rc::downgrade(&view);
     window.connect_close_request(move |_| {
@@ -444,7 +444,7 @@ impl MainView {
         let dialog = ScanDialog::new(&window);
         dialog.window.present();
         self.scan_dialog.replace(Some(dialog));
-        self.model.scan();
+        self.model.scan(CatalogRequest::Refresh);
     }
 
     fn update_scan(&self, update: ScanUpdate) {
@@ -466,24 +466,11 @@ impl MainView {
         }
     }
 
-    fn update_catalog(&self, report: ScanReport) {
+    fn update_catalog(&self, report: PluginCatalog) {
         if let Some(options) = self.options.borrow().as_ref() {
             options.refresh_folders();
         }
-        let message = report.issues.first().map(|issue| {
-            let more = report.issues.len() - 1;
-            let suffix = if more > 0 {
-                format!(" ({more} more)")
-            } else {
-                String::new()
-            };
-            format!(
-                "Could not scan {}. {}{suffix}",
-                issue.path.display(),
-                issue.error
-            )
-        });
-        self.set_scan_message(message);
+        self.set_scan_message(report.warning);
 
         while let Some(row) = self.catalog.row_at_index(0) {
             self.catalog.remove(&row);

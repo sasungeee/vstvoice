@@ -839,7 +839,7 @@ dependencies = [
 
 [[package]]
 name = "vstvoice-core"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -848,7 +848,7 @@ dependencies = [
 
 [[package]]
 name = "vstvoice-pipewire"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "cc",
  "pkg-config",
@@ -857,7 +857,7 @@ dependencies = [
 
 [[package]]
 name = "vstvoice-ui-gtk"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "cc",
  "gtk4",
@@ -869,7 +869,7 @@ dependencies = [
 
 [[package]]
 name = "vstvoice-vst"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "cc",
  "clap-sys",

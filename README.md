@@ -70,8 +70,8 @@ The manifest builds the local checkout. The ID `io.github.sasungeee.vstvoice` co
 
 ## Use
 
-1. Open **Options** to select the microphone, playback device, and audio buffer. **System Default** lets the PipeWire session manager choose the device. **Audio buffer** requests a PipeWire quantum of 128, 256 (default), 512, or 1024 frames at 48 kHz. Smaller buffers request lower latency, and larger buffers leave more time for plugins to finish processing. PipeWire negotiates the actual quantum with the rest of the graph. The virtual microphone and monitor each buffer one extra output block at startup and after an underrun to absorb variations in callback timing. At the default quantum, that adds about 5.3 ms.
-2. VSTVoice scans the [plugin search directories](#plugin-search-directories) in the background at startup and when you add or remove a folder in **Options**. After installing or removing plugins, click **Refresh Plugin Catalog** next to **+** to scan again. The progress window closes when the catalog is ready.
+1. Open **Options** to select the microphone, playback device, and audio buffer. **System Default** lets the PipeWire session manager choose the device. **Audio buffer** requests a PipeWire quantum of 128, 256 (default), 512, or 1024 frames at 48 kHz. Smaller buffers request lower latency, and larger buffers leave more time for plugins to finish processing. PipeWire negotiates the actual quantum with the rest of the graph. The virtual microphone and monitor each buffer one extra output block at startup and after an underrun to absorb variations in callback timing. At the default quantum, that adds about 5.3 ms. During playback each output limits its queued audio using the actual capture and playback block sizes. It corrects small clock differences and skips stale audio after a stall.
+2. On first launch, VSTVoice scans the [plugin search directories](#plugin-search-directories) in the background and caches the catalog. Later launches reuse it while the folder list and folder availability stay the same. A missing or unreadable cache triggers a new scan. Adding or removing a folder in **Options** saves the change for the next launch. Click **Refresh Plugin Catalog** to apply folder changes immediately or pick up plugins installed or removed inside an existing folder. **+** opens the last catalog.
 3. Use **+** beside **Plugin chain** to browse plugins or search by name, format, or vendor. The chain processes plugins from top to bottom. Drag a row to its new position or use the up and down arrows to move the selected plugin. Uncheck a plugin to bypass it, and check it again to resume processing with the same instance and parameters. Select a slot to edit the plugin or see its format and path in the right-hand panel. Press **Delete** while the chain has keyboard focus, or click **Remove Plugin** next to the name, then confirm the removal.
 4. Choose **VSTVoice Microphone** as the microphone in another application. Use **Listen** to start playback on your chosen output and **Stop Listening** to end playback. VSTVoice resumes your last monitoring choice at startup. Stopping local playback leaves the virtual microphone available.
 
@@ -81,13 +81,15 @@ The **Peak** bar turns yellow from −18 dBFS and holds red briefly when the out
 
 The application opens the microphone while it runs so it can feed the virtual source and spectrum. VSTVoice saves audio settings, plugin folders, and the ordered plugin chain with each slot's enabled flag and plugin settings in `~/.config/VSTVoice/settings.json`. VSTVoice saves plugin state when you leave a slot or close the main window. Periodic state saving runs while capture is idle because querying some plugins can interrupt processing. If a plugin has no native state support, VSTVoice saves its writable parameters. If `XDG_CONFIG_HOME` is set to an absolute path, VSTVoice uses that directory in place of `~/.config`. On first launch with the new path, VSTVoice copies any existing settings from the lowercase `vstvoice` directory if the new settings file is absent.
 
+The plugin catalog is stored separately in `$XDG_CACHE_HOME/VSTVoice/plugin-catalog-v1.json`. The cache directory defaults to `~/.cache`.
+
 ## Plugin search directories
 
 VSTVoice searches existing `~/.clap`, `~/.vst3`, `~/.vst`, `~/.vst2`, and `~/.lxvst` directories. It also looks for `clap`, `vst3`, `vst`, `vst2`, and `lxvst` subdirectories in these locations.
 
 | Installation | Parent directories |
 | --- | --- |
-| User-local | `~/.local/lib` |
+| User-local | `~/.local/lib`, `~/.local/lib64`, `~/.local/lib/<tuple>` |
 | System | `/usr/lib`, `/usr/lib64`, `/usr/local/lib`, `/usr/local/lib64` |
 | Debian-style multiarch | `/usr/lib/<tuple>`, `/usr/local/lib/<tuple>` for the host architecture, such as `x86_64-linux-gnu` |
 | Flatpak | `/app/lib`, `/app/extensions/Plugins`, `/app/extensions/Plugins/LSP` |
@@ -95,7 +97,7 @@ VSTVoice searches existing `~/.clap`, `~/.vst3`, `~/.vst`, `~/.vst2`, and `~/.lx
 
 VSTVoice also checks for a `vst3` directory next to its executable. To extend the search, set `CLAP_PATH`, `VST_PATH`, `VST2_PATH`, `LXVST_PATH`, or `VST3_PATH` to a colon-separated list of absolute directories. The scanner searches each existing directory recursively and scans symlink aliases only once.
 
-**Options → Plugin folders** always shows folders you add with **Add Folder**. By default, it also shows automatic search folders where VSTVoice finds a VST2, VST3, or CLAP plugin. Enable **Show all search folders** to display existing automatic search folders even when they are empty. Empty search folders remain eligible for future scans.
+**Options → Plugin folders** always shows folders you add with **Add Folder**. By default, it also shows automatic search folders where VSTVoice finds a VST2, VST3, or CLAP plugin. Enable **Show all search folders** to see the standard hidden folders in your home directory and the system plugin paths even before they exist, along with any other detected search folders. Automatic folders are scanned once they exist.
 
 ## Workspace
 

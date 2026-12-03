@@ -8,14 +8,11 @@ use std::{
 };
 
 use vstvoice_core::{
-    ConfiguredPlugin, MAX_BLOCK_FRAMES, Meter, PluginChain, SAMPLE_RATE, Settings, SettingsStore,
-    SlotId,
+    CatalogRequest, ConfiguredPlugin, MAX_BLOCK_FRAMES, Meter, PluginCatalog, PluginChain,
+    SAMPLE_RATE, Settings, SettingsStore, SlotId,
 };
 use vstvoice_pipewire::{AudioService, Routing};
-use vstvoice_vst::{
-    PluginDescriptor, PluginInstance, PluginLoader, PluginSlot, ScanProgress, ScanReport,
-    scan_catalog,
-};
+use vstvoice_vst::{PluginDescriptor, PluginInstance, PluginLoader, PluginSlot, ScanProgress};
 
 enum SlotInstance {
     Deferred,
@@ -24,13 +21,14 @@ enum SlotInstance {
 }
 
 struct ScanJob {
+    request: CatalogRequest,
     revision: u64,
     folders: Vec<PathBuf>,
 }
 
 pub enum ScanUpdate {
     Progress(ScanProgress),
-    Finished(ScanReport),
+    Finished(PluginCatalog),
     Failed,
 }
 
@@ -75,9 +73,14 @@ impl Model {
             let executable = std::env::current_exe().ok();
             while let Ok(job) = jobs.recv() {
                 let job = jobs.try_iter().last().unwrap_or(job);
-                let report = scan_catalog(&job.folders, executable.as_deref(), |progress| {
-                    let _ = results.send((job.revision, ScanUpdate::Progress(progress)));
-                });
+                let report = PluginCatalog::load(
+                    job.folders,
+                    job.request,
+                    executable.as_deref(),
+                    |progress| {
+                        let _ = results.send((job.revision, ScanUpdate::Progress(progress)));
+                    },
+                );
                 if results
                     .send((job.revision, ScanUpdate::Finished(report)))
                     .is_err()
@@ -115,11 +118,12 @@ impl Model {
         }
     }
 
-    pub fn scan(&self) {
+    pub fn scan(&self, request: CatalogRequest) {
         let revision = self.revision.get() + 1;
         self.revision.set(revision);
         self.scan_pending.set(true);
         let _ = self.request.send(ScanJob {
+            request,
             revision,
             folders: self.settings.borrow().plugin_scan_directories(),
         });
@@ -135,7 +139,8 @@ impl Model {
                 Ok((revision, update)) if revision == self.revision.get() => match update {
                     ScanUpdate::Finished(report) => {
                         self.scan_pending.set(false);
-                        self.plugin_folders.replace(Some(report.plugin_folders()));
+                        self.plugin_folders
+                            .replace(Some(report.populated_folders.clone()));
                         return Some(ScanUpdate::Finished(report));
                     }
                     update => latest = Some(update),
@@ -166,9 +171,6 @@ impl Model {
             return Ok(false);
         }
         self.write_settings(&current)?;
-        let folders_changed = current.plugin_directories != old.plugin_directories
-            || current.excluded_default_plugin_directories
-                != old.excluded_default_plugin_directories;
         let routes_changed = current.input_device != old.input_device
             || current.output_device != old.output_device
             || current.audio_buffer != old.audio_buffer;
@@ -177,9 +179,6 @@ impl Model {
             self.audio.configure(routing(&current));
         }
         self.settings.replace(current);
-        if folders_changed {
-            self.scan();
-        }
         Ok(true)
     }
 

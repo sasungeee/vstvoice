@@ -54,6 +54,13 @@ impl Options {
         let add = gtk::Button::with_label("Add Folder");
         folder_header.append(&add);
         body.append(&folder_header);
+        let hint = gtk::Label::new(Some(
+            "Folder changes take effect at the next launch or when you refresh the plugin catalog.",
+        ));
+        hint.set_wrap(true);
+        hint.set_xalign(0.0);
+        hint.add_css_class("dim-label");
+        body.append(&hint);
 
         let show_all = gtk::CheckButton::with_label("Show all search folders");
         show_all.set_active(model.settings.borrow().show_all_plugin_folders);

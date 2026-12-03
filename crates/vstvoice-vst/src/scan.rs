@@ -169,15 +169,39 @@ pub(super) fn vst2_entry(path: &Path) -> Option<&'static [u8]> {
 pub fn default_directories() -> Vec<PathBuf> {
     let home = env::home_dir();
     let executable = env::current_exe().ok();
+    let common = standard_directories(home.as_deref());
     let candidates = directory_candidates(home.as_deref(), executable.as_deref(), |name| {
         env::var_os(name)
     });
     let mut seen = HashSet::new();
-    candidates
+    common
         .into_iter()
-        .filter_map(|path| path.canonicalize().ok())
-        .filter(|path| path.is_dir() && seen.insert(path.clone()))
+        .map(|path| path.canonicalize().unwrap_or(path))
+        .chain(
+            candidates
+                .into_iter()
+                .filter_map(|path| path.canonicalize().ok().filter(|path| path.is_dir())),
+        )
+        .filter(|path| seen.insert(path.clone()))
         .collect()
+}
+
+const PLUGIN_FOLDERS: [&str; 5] = ["clap", "vst3", "vst", "vst2", "lxvst"];
+
+fn standard_directories(home: Option<&Path>) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(home) = home {
+        paths.extend(PLUGIN_FOLDERS.map(|name| home.join(format!(".{name}"))));
+    }
+    for base in [
+        "/usr/lib",
+        "/usr/lib64",
+        "/usr/local/lib",
+        "/usr/local/lib64",
+    ] {
+        paths.extend(PLUGIN_FOLDERS.map(|name| Path::new(base).join(name)));
+    }
+    paths
 }
 
 fn directory_candidates(
@@ -185,19 +209,17 @@ fn directory_candidates(
     executable: Option<&Path>,
     variable: impl Fn(&str) -> Option<OsString>,
 ) -> Vec<PathBuf> {
-    let names = ["clap", "vst3", "vst", "vst2", "lxvst"];
-    let plugin_folders = |base: &Path| names.map(|name| base.join(name));
+    let plugin_folders = |base: &Path| PLUGIN_FOLDERS.map(|name| base.join(name));
     let mut candidates = Vec::new();
     if let Some(home) = home {
-        candidates.extend(names.map(|name| home.join(format!(".{name}"))));
         candidates.extend(plugin_folders(&home.join(".local/lib")));
+        candidates.extend(plugin_folders(&home.join(".local/lib64")));
+        candidates.extend(plugin_folders(
+            &home.join(".local/lib").join(linux_multiarch_directory()),
+        ));
         candidates.extend(plugin_folders(&home.join(".nix-profile/lib")));
     }
     for base in [
-        "/usr/lib",
-        "/usr/lib64",
-        "/usr/local/lib",
-        "/usr/local/lib64",
         "/app/lib",
         "/app/extensions/Plugins",
         "/app/extensions/Plugins/LSP",
@@ -516,15 +538,18 @@ mod tests {
 
     #[test]
     fn searches_linux_plugin_locations_and_absolute_environment_paths() {
-        let candidates = directory_candidates(
-            Some(Path::new("/home/user")),
+        let home = Some(Path::new("/home/user"));
+        let mut candidates = standard_directories(home);
+        candidates.extend(directory_candidates(
+            home,
             Some(Path::new("/opt/VSTVoice/vstvoice")),
             |name| Some(format!("relative/{name}:/plugins/{name}:/more/{name}:").into()),
-        );
+        ));
 
         for path in [
             "/home/user/.clap",
             "/home/user/.local/lib/vst2",
+            "/home/user/.local/lib64/clap",
             "/home/user/.nix-profile/lib/vst3",
             "/usr/lib/vst",
             "/usr/lib64/vst3",
@@ -545,7 +570,14 @@ mod tests {
             assert!(candidates.contains(&PathBuf::from(path)), "{path}");
         }
         let multiarch = linux_multiarch_directory();
-        assert!(candidates.contains(&Path::new("/usr/lib").join(multiarch).join("vst3")));
+        assert!(candidates.contains(&Path::new("/usr/lib").join(&multiarch).join("vst3")));
+        assert!(
+            candidates.contains(
+                &Path::new("/home/user/.local/lib")
+                    .join(multiarch)
+                    .join("vst3")
+            )
+        );
         assert!(candidates.iter().all(|path| path.is_absolute()));
     }
 

@@ -13,12 +13,18 @@
     <p>Build your chain with VST2, VST3, and CLAP effects. Reorder or bypass plugins, adjust their parameters, and watch the output level and spectrum while you speak.</p>
   </description>
   <launchable type="desktop-id">io.github.sasungeee.vstvoice.desktop</launchable>
+  <url type="homepage">https://github.com/sasungeee/vstvoice</url>
   <supports>
     <control>pointing</control>
     <control>keyboard</control>
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.4" date="2026-12-03">
+      <description>
+        <p>Live monitoring compensates for capture and playback clock drift. The plugin catalog is cached between launches. Folder changes take effect on the next launch or when you refresh the catalog.</p>
+      </description>
+    </release>
     <release version="0.1.3" date="2026-12-02">
       <description>
         <p>Manually added plugin folders stay visible when empty. Options can show all search folders, and the plugin catalog has a refresh button with a progress window.</p>

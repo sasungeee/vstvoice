@@ -62,11 +62,16 @@ pub struct Settings {
 
 impl Settings {
     pub fn plugin_scan_directories(&self) -> Vec<PathBuf> {
-        self.merge_plugin_directories(vstvoice_vst::default_directories())
+        let mut defaults = vstvoice_vst::default_directories();
+        defaults.retain(|path| path.is_dir());
+        self.merge_plugin_directories(defaults)
     }
 
     pub fn visible_plugin_directories(&self, populated: &[PathBuf]) -> Vec<PathBuf> {
-        self.filter_plugin_directories(self.plugin_scan_directories(), populated)
+        self.filter_plugin_directories(
+            self.merge_plugin_directories(vstvoice_vst::default_directories()),
+            populated,
+        )
     }
 
     fn filter_plugin_directories(
@@ -170,37 +175,41 @@ impl SettingsStore {
     }
 
     fn write(&self, settings: &Settings, create_only: bool) -> io::Result<()> {
-        static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-
         let mut bytes = serde_json::to_vec_pretty(settings).map_err(io::Error::other)?;
         bytes.push(b'\n');
-        let directory = self.path.parent().unwrap();
-        fs::create_dir_all(directory)?;
-        let temporary = directory.join(format!(
-            ".settings.{}.{}.tmp",
-            std::process::id(),
-            TEMP_ID.fetch_add(1, Ordering::Relaxed)
-        ));
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temporary)?;
-
-        let result = (|| {
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-            if create_only {
-                fs::hard_link(&temporary, &self.path)
-            } else {
-                fs::rename(&temporary, &self.path)
-            }
-        })();
-        if create_only || result.is_err() {
-            let _ = fs::remove_file(temporary);
-        }
-        result
+        write_atomic(&self.path, &bytes, create_only)
     }
+}
+
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8], create_only: bool) -> io::Result<()> {
+    static TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+    let directory = path.parent().unwrap();
+    fs::create_dir_all(directory)?;
+    let temporary = directory.join(format!(
+        ".vstvoice.{}.{}.tmp",
+        std::process::id(),
+        TEMP_ID.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temporary)?;
+
+    let result = (|| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        if create_only {
+            fs::hard_link(&temporary, path)
+        } else {
+            fs::rename(&temporary, path)
+        }
+    })();
+    if create_only || result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    result
 }
 
 #[cfg(test)]

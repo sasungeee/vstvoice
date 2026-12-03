@@ -20,7 +20,12 @@
         "--filesystem=~/.local/lib/vst:ro",
         "--filesystem=~/.local/lib/vst2:ro",
         "--filesystem=~/.local/lib/vst3:ro",
-        "--filesystem=~/.local/lib/lxvst:ro"
+        "--filesystem=~/.local/lib/lxvst:ro",
+        "--filesystem=~/.local/lib64/clap:ro",
+        "--filesystem=~/.local/lib64/vst:ro",
+        "--filesystem=~/.local/lib64/vst2:ro",
+        "--filesystem=~/.local/lib64/vst3:ro",
+        "--filesystem=~/.local/lib64/lxvst:ro"
     ],
     "add-extensions": {
         "org.freedesktop.LinuxAudio.Plugins.LSP": {

@@ -1,10 +1,12 @@
 //! Audio processing and persistent settings shared by application frontends.
 
 mod analyzer;
+mod catalog;
 mod chain;
 mod settings;
 
 pub use analyzer::{SPECTRUM_BANDS, Spectrum, spectrum_frequency};
+pub use catalog::{CatalogRequest, PluginCatalog};
 pub use chain::{PluginChain, SlotId, SlotView};
 pub use settings::{AudioBuffer, ConfiguredPlugin, Settings, SettingsStore};
 

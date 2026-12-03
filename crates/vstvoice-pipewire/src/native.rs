@@ -17,7 +17,7 @@ const MONITOR: c_int = 2;
 #[repr(C)]
 struct Callbacks {
     capture: unsafe extern "C" fn(*mut c_void, *const f32, usize),
-    render: unsafe extern "C" fn(*mut c_void, c_int, *mut f32, usize),
+    render: unsafe extern "C" fn(*mut c_void, c_int, *mut f32, usize, usize),
     state: unsafe extern "C" fn(*mut c_void, c_int, c_int, *const c_char),
     device: unsafe extern "C" fn(*mut c_void, u32, c_int, *const c_char, *const c_char),
     remove_device: unsafe extern "C" fn(*mut c_void, u32),
@@ -154,11 +154,19 @@ unsafe extern "C" fn capture(data: *mut c_void, samples: *const f32, frames: usi
     }
 }
 
-unsafe extern "C" fn render(data: *mut c_void, role: c_int, samples: *mut f32, frames: usize) {
+unsafe extern "C" fn render(
+    data: *mut c_void,
+    role: c_int,
+    samples: *mut f32,
+    frames: usize,
+    capture_frames: usize,
+) {
     let context = unsafe { &mut *data.cast::<Context>() };
-    context.graph.render(role == MONITOR, unsafe {
-        slice::from_raw_parts_mut(samples, frames)
-    });
+    context.graph.render(
+        role == MONITOR,
+        unsafe { slice::from_raw_parts_mut(samples, frames) },
+        capture_frames,
+    );
 }
 
 unsafe extern "C" fn state(data: *mut c_void, role: c_int, state: c_int, error: *const c_char) {

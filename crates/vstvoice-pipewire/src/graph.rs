@@ -29,11 +29,32 @@ impl Output {
         }
     }
 
-    fn render(&mut self, destination: &mut [f32]) {
+    fn render(&mut self, destination: &mut [f32], capture_frames: usize) {
         let frames = destination.len();
         if frames == 0 {
             return;
         }
+        // Keep one block in reserve. Use the actual callback sizes so a large
+        // capture block can still feed several smaller output requests.
+        let limit = frames.saturating_add(frames.max(capture_frames));
+        let surplus = self.queue.len().saturating_sub(limit);
+        if surplus > 0 {
+            // Discard a backlog after a stall. For slow clock drift, spread a
+            // one-sample correction across the block to avoid an abrupt splice.
+            if surplus == 1 && frames >= 2 {
+                self.render_adjusted(destination, frames + 1);
+                return;
+            }
+            self.queue.drain(..surplus);
+        } else if self.primed
+            && self.queue.len() >= 2
+            && self.queue.len() + 1 == frames
+            && frames <= QUEUE_FRAMES
+        {
+            self.render_adjusted(destination, frames - 1);
+            return;
+        }
+
         // Keep a quantum in reserve at startup and after a short read. The capture
         // and output callbacks can arrive in either order, even with a shared clock.
         let required = if self.primed {
@@ -55,6 +76,18 @@ impl Output {
         self.queue.drain(..available);
         destination[available..].fill(0.0);
         self.primed = available == frames;
+    }
+
+    fn render_adjusted(&mut self, destination: &mut [f32], consumed: usize) {
+        let scale = (consumed - 1) as f32 / (destination.len() - 1) as f32;
+        for (index, sample) in destination.iter_mut().enumerate() {
+            let position = index as f32 * scale;
+            let left = position as usize;
+            let right = (left + 1).min(consumed - 1);
+            *sample = self.queue[left] + (self.queue[right] - self.queue[left]) * position.fract();
+        }
+        self.queue.drain(..consumed);
+        self.primed = true;
     }
 
     fn set_streaming(&mut self, streaming: bool) {
@@ -105,8 +138,8 @@ impl AudioGraph {
         self.output(monitor).set_streaming(streaming);
     }
 
-    pub fn render(&mut self, monitor: bool, destination: &mut [f32]) {
-        self.output(monitor).render(destination);
+    pub fn render(&mut self, monitor: bool, destination: &mut [f32], capture_frames: usize) {
+        self.output(monitor).render(destination, capture_frames);
     }
 
     fn output(&mut self, monitor: bool) -> &mut Output {
@@ -131,15 +164,15 @@ mod tests {
         graph.capture(&[0.1, 0.2, 0.3, 0.4]);
 
         let mut samples = [0.0; 2];
-        graph.render(true, &mut samples);
+        graph.render(true, &mut samples, 4);
         assert_eq!(samples, [0.1, 0.2]);
 
         graph.set_output_streaming(true, false);
-        graph.render(true, &mut samples);
+        graph.render(true, &mut samples, 4);
         assert_eq!(samples, [0.0; 2]);
-        graph.render(false, &mut samples);
+        graph.render(false, &mut samples, 4);
         assert_eq!(samples, [0.1, 0.2]);
-        graph.render(false, &mut samples);
+        graph.render(false, &mut samples, 4);
         assert_eq!(samples, [0.3, 0.4]);
     }
 
@@ -148,11 +181,11 @@ mod tests {
         let mut output = Output::default();
         output.set_streaming(true);
         output.push(&[1.0; QUEUE_FRAMES]);
-        output.render(&mut [0.0; QUEUE_FRAMES - 1]);
+        output.render(&mut [0.0; QUEUE_FRAMES - 1], QUEUE_FRAMES);
         output.push(&[2.0, 3.0, 4.0]);
 
         let mut rendered = [0.0; 4];
-        output.render(&mut rendered);
+        output.render(&mut rendered, 4);
         assert_eq!(rendered, [1.0, 2.0, 3.0, 4.0]);
     }
 
@@ -163,16 +196,16 @@ mod tests {
         let mut rendered = [0.0; 2];
 
         output.push(&[1.0, 2.0]);
-        output.render(&mut rendered);
+        output.render(&mut rendered, 4);
         assert_eq!(rendered, [0.0; 2]);
         output.push(&[3.0, 4.0]);
-        output.render(&mut rendered);
+        output.render(&mut rendered, 4);
         assert_eq!(rendered, [1.0, 2.0]);
 
-        output.render(&mut rendered);
+        output.render(&mut rendered, 4);
         assert_eq!(rendered, [3.0, 4.0]);
         output.push(&[5.0, 6.0, 7.0, 8.0]);
-        output.render(&mut rendered);
+        output.render(&mut rendered, 4);
         assert_eq!(rendered, [5.0, 6.0]);
     }
 
@@ -182,19 +215,58 @@ mod tests {
         output.set_streaming(true);
         let mut rendered = [0.0; 2];
         output.push(&[1.0, 2.0, 3.0, 4.0, 5.0]);
-        output.render(&mut rendered);
-        output.render(&mut rendered);
+        output.render(&mut rendered, 4);
+        output.render(&mut rendered, 4);
 
-        output.render(&mut rendered);
+        output.render(&mut rendered, 4);
         assert_eq!(rendered, [0.0; 2]);
         output.push(&[6.0, 7.0]);
-        output.render(&mut rendered);
+        output.render(&mut rendered, 4);
         assert_eq!(rendered, [0.0; 2]);
         output.push(&[8.0]);
-        output.render(&mut rendered);
+        output.render(&mut rendered, 4);
         assert_eq!(rendered, [5.0, 6.0]);
-        output.render(&mut rendered);
+        output.render(&mut rendered, 4);
         assert_eq!(rendered, [7.0, 8.0]);
+    }
+
+    #[test]
+    fn monitoring_stays_current_when_device_clocks_drift_for_thirty_minutes() {
+        const FRAMES: usize = 256;
+        const BLOCKS: usize = 30 * 60 * 48_000 / FRAMES;
+        for extra_frame in [false, true] {
+            let mut output = Output::default();
+            output.set_streaming(true);
+            output.push(&[1.0; FRAMES]);
+            let mut rendered = [0.0; FRAMES];
+            for block in 1..=BLOCKS {
+                // One extra or missing frame every 40 blocks is about 98 ppm.
+                let captured = match (block % 40, extra_frame) {
+                    (0, true) => FRAMES + 1,
+                    (0, false) => FRAMES - 1,
+                    _ => FRAMES,
+                };
+                output.push(&[block as f32; FRAMES + 1][..captured]);
+                output.render(&mut rendered, captured);
+                assert!(rendered[0] >= (block.saturating_sub(2)).max(1) as f32);
+                assert!(rendered[FRAMES - 1] <= block as f32);
+                assert!(output.queue.len() <= FRAMES + 1);
+            }
+        }
+    }
+
+    #[test]
+    fn skips_stale_audio_after_a_stall_but_preserves_larger_capture_blocks() {
+        let mut output = Output::default();
+        output.set_streaming(true);
+        for stamp in 1..=32 {
+            output.push(&[stamp as f32; 512]);
+        }
+        for stamp in [31.0, 32.0, 32.0, 32.0, 32.0] {
+            let mut rendered = [0.0; 128];
+            output.render(&mut rendered, 512);
+            assert_eq!(rendered, [stamp; 128]);
+        }
     }
 
     #[test]
@@ -203,7 +275,7 @@ mod tests {
         output.set_streaming(true);
         output.push(&[1.0; QUEUE_FRAMES]);
         let mut rendered = [0.0; QUEUE_FRAMES + 1];
-        output.render(&mut rendered);
+        output.render(&mut rendered, 4);
 
         assert_eq!(rendered[..QUEUE_FRAMES], [1.0; QUEUE_FRAMES]);
         assert_eq!(rendered[QUEUE_FRAMES], 0.0);

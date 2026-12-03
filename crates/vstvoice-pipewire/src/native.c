@@ -16,7 +16,7 @@ enum device_kind { INPUT, OUTPUT };
 
 struct callbacks {
     void (*capture)(void *, const float *, size_t);
-    void (*render)(void *, int, float *, size_t);
+    void (*render)(void *, int, float *, size_t, size_t);
     void (*state)(void *, int, int, const char *);
     void (*device)(void *, uint32_t, int, const char *, const char *);
     void (*remove_device)(void *, uint32_t);
@@ -82,6 +82,15 @@ static void process_stream(void *data)
     if (!buffer)
         return;
 
+    // After a stalled callback, resume with the latest microphone block.
+    if (stream->role == CAPTURE) {
+        struct pw_buffer *next;
+        while ((next = pw_stream_dequeue_buffer(stream->handle)) != NULL) {
+            pw_stream_queue_buffer(stream->handle, buffer);
+            buffer = next;
+        }
+    }
+
     if (buffer->buffer->n_datas > 0) {
         struct spa_data *plane = &buffer->buffer->datas[0];
         if (plane->data && plane->chunk) {
@@ -93,7 +102,8 @@ static void process_stream(void *data)
                     session->capture_frames : session->latency_frames;
                 const size_t frames = SPA_MIN(capacity, buffer->requested ? buffer->requested : hint);
                 if ((uintptr_t)plane->data % alignof(float) == 0)
-                    session->callbacks->render(session->data, stream->role, plane->data, frames);
+                    session->callbacks->render(session->data, stream->role, plane->data, frames,
+                                               session->capture_frames);
                 else
                     memset(plane->data, 0, frames * sizeof(float));
                 plane->chunk->offset = 0;
